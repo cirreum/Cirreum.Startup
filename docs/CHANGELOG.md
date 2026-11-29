@@ -12,6 +12,10 @@ guides linked at the bottom of each entry.
 
 ## [Unreleased]
 
+### Updated
+
+- Updated NuGet packages (.NET 10.0.15 servicing wave).
+
 ## [1.0.126] - 2026-10-25
 
 ### Updated
