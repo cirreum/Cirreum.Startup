@@ -1,8 +1,8 @@
 namespace Cirreum.Startup;
 
 /// <summary>
-/// Per-container record of the service types tracked for auto-initialization
-/// (ADR-0028). Registered as a singleton <em>instance</em> into the same
+/// Per-container record of what the registration scan found: the service types tracked for
+/// auto-initialization, and the initializers and startup tasks it registered. Registered as a singleton <em>instance</em> into the same
 /// <c>IServiceCollection</c> that <c>AddApplicationInitializers</c> composes, so every
 /// container sees exactly its own tracked types and the manifest dies with its
 /// container — no process-global state, no cross-host bleed.
@@ -11,6 +11,7 @@ internal sealed class AutoInitializeManifest {
 
 	private readonly Lock _lock = new();
 	private readonly List<Type> _serviceTypes = [];
+	private readonly HashSet<(Type Service, Type Implementation)> _scanned = [];
 
 	/// <summary>
 	/// Tracks a service type for auto-initialization. Tracking the same type twice is a
@@ -22,6 +23,20 @@ internal sealed class AutoInitializeManifest {
 			if (!this._serviceTypes.Contains(serviceType)) {
 				this._serviceTypes.Add(serviceType);
 			}
+		}
+	}
+
+	/// <summary>Records an initializer or startup task that the scan registered.</summary>
+	public void AddScanned(Type serviceType, Type implementationType) {
+		lock (this._lock) {
+			this._scanned.Add((serviceType, implementationType));
+		}
+	}
+
+	/// <summary>Whether the scan registered this initializer or startup task.</summary>
+	public bool IsScanned(Type serviceType, Type implementationType) {
+		lock (this._lock) {
+			return this._scanned.Contains((serviceType, implementationType));
 		}
 	}
 

@@ -9,16 +9,17 @@ using OpenTelemetry.Trace;
 /// </summary>
 public static class ServiceProviderExtensions {
 
-	private static ApplicationInitializer? _initializer;
-
 	/// <summary>
 	/// Initializes the application using the Cirreum.Startup framework.
 	/// </summary>
 	/// <param name="serviceProvider">The service provider.</param>
 	/// <returns>A ValueTask representing the asynchronous operation.</returns>
+	/// <exception cref="InvalidOperationException">
+	/// This application has already been initialized. Other applications in the same process do not count.
+	/// </exception>
 	public static async ValueTask InitializeApplicationAsync(this IServiceProvider serviceProvider) {
 
-		if (_initializer is not null) {
+		if (serviceProvider.GetService<StartupRun>()?.TryStart() is false) {
 			throw new InvalidOperationException("Application Startup has already been initialized.");
 		}
 
@@ -29,9 +30,7 @@ public static class ServiceProviderExtensions {
 			.GetRequiredService<ILoggerFactory>()
 			.CreateLogger<ApplicationInitializer>();
 
-		_initializer = new ApplicationInitializer(logger, serviceProvider);
-
-		await _initializer.InitializeApplication();
+		await new ApplicationInitializer(logger, serviceProvider).InitializeApplication();
 
 	}
 

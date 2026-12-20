@@ -17,23 +17,23 @@
 /// and <see cref="IAutoInitialize"/> services have completed, but before the
 /// application's main execution begins.
 /// </para>
+/// <para>
+/// A startup task is found and run. It is not a service for the rest of the application: for a service that needs
+/// initialization, see <see cref="IAutoInitialize"/>.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
-/// public class DatabaseSetupTask : IStartupTask 
+/// public class DatabaseSetupTask(IServiceScopeFactory scopes) : IStartupTask
 /// {
-///     private readonly DbContext _context;
-///     
-///     public DatabaseSetupTask(DbContext context)
-///     {
-///         _context = context;
-///     }
-///     
 ///     public int Order => 100; // Runs after tasks with lower values
 ///     
 ///     public async ValueTask ExecuteAsync()
 ///     {
-///         await _context.Database.MigrateAsync();
+///         // The task is a singleton on a server: take scoped services from a scope.
+///         await using var scope = scopes.CreateAsyncScope();
+///         var context = scope.ServiceProvider.GetRequiredService&lt;AppDbContext&gt;();
+///         await context.Database.MigrateAsync();
 ///         // Other startup logic...
 ///     }
 /// }

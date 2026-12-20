@@ -1,4 +1,4 @@
-﻿namespace Microsoft.Extensions.DependencyInjection;
+namespace Microsoft.Extensions.DependencyInjection;
 
 using Cirreum.Startup;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -37,6 +37,8 @@ public static class ServiceCollectionExtensions {
 					.AddSource(ApplicationInitializer.LibName));
 		}
 
+		services.TryAddSingleton<StartupRun>();
+
 		services.AddServicesFor<ISystemInitializer>(serviceLifetime);
 		services.AddServicesFor<IAutoInitialize>(serviceLifetime, true);
 		services.AddServicesFor<IStartupTask>(serviceLifetime);
@@ -46,7 +48,7 @@ public static class ServiceCollectionExtensions {
 
 	/// <summary>
 	/// Resolves all the <see cref="IAutoInitialize"/> services tracked by this
-	/// container's registration scan (ADR-0028).
+	/// container's registration scan.
 	/// </summary>
 	/// <param name="sp">The <see cref="IServiceProvider"/> that will provide the service implementations.</param>
 	/// <returns>The materialized collection of services, in tracking order, deduplicated
@@ -134,10 +136,14 @@ public static class ServiceCollectionExtensions {
 #if DEBUG
 				Console.WriteLine($"Registering {implementationType.Name} as an {serviceType.Name} service.");
 #endif
+				var count = services.Count;
 				services.TryAddEnumerable(new ServiceDescriptor(
 					serviceType,
 					implementationType,
 					serviceLifetime));
+				if (services.Count > count) {
+					GetOrAddManifest(services).AddScanned(serviceType, implementationType);
+				}
 
 			}
 
@@ -158,7 +164,7 @@ public static class ServiceCollectionExtensions {
 	/// participates in initialization. The scan covers discoverable implementations;
 	/// this sweep covers manual registrations the scan cannot see (closed generics,
 	/// instances, marker-carrying service interfaces). It also enforces the single-slot
-	/// cardinality rule for every tracked identity (ADR-0028).
+	/// cardinality rule for every tracked identity.
 	/// </summary>
 	/// <remarks>
 	/// <para>
@@ -234,7 +240,7 @@ public static class ServiceCollectionExtensions {
 
 	/// <summary>
 	/// Try-first registration of a discovered auto-initialize implementation, plus
-	/// tracking in this collection's <see cref="AutoInitializeManifest"/> (ADR-0028).
+	/// tracking in this collection's <see cref="AutoInitializeManifest"/>.
 	/// An existing application registration of the implementation wins and is tracked
 	/// as-is; otherwise the implementation registers under its primary interface.
 	/// </summary>
@@ -390,7 +396,8 @@ public static class ServiceCollectionExtensions {
 	/// registered under: an interface named to match the class (e.g. <c>FooInitializer</c> →
 	/// <c>IFooInitializer</c>), preferring one that itself derives from
 	/// <paramref name="serviceType"/> (e.g. <c>IThemeMonitor : IAutoInitialize</c>) when both a
-	/// derived and a non-derived candidate match by name.
+	/// derived and a non-derived candidate match by name, and then the longest name: a
+	/// <c>UserSessionCache</c> is an <c>IUserSessionCache</c> before it is an <c>IUser</c>.
 	/// </summary>
 	private static Type? FindPrimaryInterface(Type implementationType, Type serviceType, IReadOnlyCollection<Type> candidates) {
 
@@ -398,7 +405,10 @@ public static class ServiceCollectionExtensions {
 
 		var derivedFromMarker = candidates.Where(i => i != serviceType && serviceType.IsAssignableFrom(i));
 
-		return derivedFromMarker.FirstOrDefault(NameMatches) ?? candidates.FirstOrDefault(NameMatches);
+		return BestMatch(derivedFromMarker) ?? BestMatch(candidates);
+
+		Type? BestMatch(IEnumerable<Type> interfaces) =>
+			interfaces.Where(NameMatches).MaxBy(i => StrippedInterfaceName(i).Length);
 
 	}
 
@@ -420,13 +430,20 @@ public static class ServiceCollectionExtensions {
 
 		var seenNames = new HashSet<string>();
 
-		return AppDomain.CurrentDomain.GetAssemblies()
+		var assemblies = AppDomain.CurrentDomain.GetAssemblies()
 			.Where(IsNotExcluded)
-			.Where(ReferencesMyLib)
-			.Where(assembly => {
-				var assemblyName = assembly.GetName()?.Name ?? string.Empty;
-				return !string.IsNullOrEmpty(assemblyName) && seenNames.Add(assemblyName);
-			})
+			.Where(assembly => seenNames.Add(assembly.GetName().Name!))
+			.ToDictionary(assembly => assembly.GetName().Name!);
+
+		var dependents = FindDependents(
+			assemblies.ToDictionary(
+				a => a.Key,
+				a => a.Value.GetReferencedAssemblies().Select(r => r.Name ?? string.Empty).ToArray()),
+			ApplicationInitializer.LibName);
+
+		return assemblies
+			.Where(a => dependents.Contains(a.Key))
+			.Select(a => a.Value)
 			.SelectMany(assembly => {
 				try {
 					return ScanAssemblyForTypes(assembly, serviceType);
@@ -464,8 +481,24 @@ public static class ServiceCollectionExtensions {
 		// non-generic service type) — a closed form must be registered manually.
 		&& !implementationType.IsGenericTypeDefinition
 		&& serviceType.IsAssignableFrom(implementationType);
-	private static bool ReferencesMyLib(Assembly assembly) =>
-		assembly.GetReferencedAssemblies().Any(a => a.Name == ApplicationInitializer.LibName);
+
+	/// <summary>
+	/// Finds the assemblies that reference <paramref name="libraryName"/>, directly or through another one. A type that
+	/// inherits a marker from a base class elsewhere leaves no direct reference in its own assembly.
+	/// </summary>
+	internal static HashSet<string> FindDependents(Dictionary<string, string[]> references, string libraryName) {
+		var dependents = new HashSet<string>();
+		var count = -1;
+		while (dependents.Count > count) {
+			count = dependents.Count;
+			dependents.UnionWith(references
+				.Where(r => r.Value.Any(name => name == libraryName || dependents.Contains(name)))
+				.Select(r => r.Key)
+				.ToList());
+		}
+		return dependents;
+	}
+
 	private static HashSet<Type> GetImmediateInterfaces(this Type type) {
 		var interfaces = type.GetInterfaces();
 		var result = new HashSet<Type>(interfaces);
@@ -480,10 +513,16 @@ public static class ServiceCollectionExtensions {
 			return false;
 		}
 
-		return !ExcludedAssemblyNames.Any(prefix =>
-			name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+		return !IsExcludedName(name);
 
 	}
+
+	// A name stands for a library: "Azure" excludes Azure.Core, not an application's AzureOps.
+	internal static bool IsExcludedName(string assemblyName) =>
+		ExcludedAssemblyNames.Any(name =>
+			assemblyName.StartsWith(name, StringComparison.OrdinalIgnoreCase)
+			&& (assemblyName.Length == name.Length || assemblyName[name.Length] == '.'));
+
 	static readonly HashSet<string> ExcludedAssemblyNames = new(StringComparer.OrdinalIgnoreCase) {
 		"System",
 		"Microsoft",

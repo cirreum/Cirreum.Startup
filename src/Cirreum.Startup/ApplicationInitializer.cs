@@ -68,6 +68,20 @@ internal class ApplicationInitializer(
 
 	}
 
+	// The scan cannot see what a factory creates, so it may have registered a type the application also registered.
+	// The application's registration came first and is the one to run.
+	private List<TService> GetInitializers<TService>() where TService : class {
+		var services = serviceProvider.GetServices<TService>().ToList();
+		if (serviceProvider.GetService<AutoInitializeManifest>() is { } manifest) {
+			foreach (var type in services.GroupBy(s => s.GetType()).Where(g => g.Count() > 1).Select(g => g.Key).ToList()) {
+				if (manifest.IsScanned(typeof(TService), type)) {
+					services.RemoveAt(services.FindLastIndex(s => s.GetType() == type));
+				}
+			}
+		}
+		return services;
+	}
+
 	/// <summary>
 	/// Runs all registered system initializers.
 	/// </summary>
@@ -76,7 +90,7 @@ internal class ApplicationInitializer(
 		Activity.Current?.AddEvent(new ActivityEvent(SystemInitializersEvent + ".Started"));
 		try {
 			logger.LogRunningSystemInitializers();
-			var svcs = serviceProvider.GetServices<ISystemInitializer>();
+			var svcs = this.GetInitializers<ISystemInitializer>();
 			foreach (var svc in svcs) {
 				var initializerType = svc.GetType();
 				logger.LogRunSystemInitializer(initializerType.Name);
@@ -143,7 +157,7 @@ internal class ApplicationInitializer(
 		Activity.Current?.AddEvent(new ActivityEvent(StartupTasksEvent + ".Started"));
 		try {
 			logger.LogExecutingStartupTasks();
-			var svcs = serviceProvider.GetServices<IStartupTask>();
+			var svcs = this.GetInitializers<IStartupTask>();
 			foreach (var svc in svcs.OrderBy(s => s.Order)) {
 				var initializerType = svc.GetType();
 				logger.LogExecutingStartupTask(initializerType.Name, svc.Order);

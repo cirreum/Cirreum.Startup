@@ -12,6 +12,23 @@ guides linked at the bottom of each entry.
 
 ## [Unreleased]
 
+### Fixed
+
+- Several applications in one process can each start. The check that an application starts only once looked at the whole
+  process, so a second application failed, even when the first had failed to start.
+- Startup services in an assembly whose name only starts like a known library, such as `Violations.Api` (`Vio`) or
+  `AzureOps` (`Azure`), were not found. Exclusions now match a whole name segment.
+- A startup service that inherits its interface from a base class in another assembly was not found when its own assembly
+  did not reference `Cirreum.Startup`.
+- A system initializer or startup task that the application also registers with a factory runs once, not twice. The
+  registration of the application wins.
+- An auto-initialized service with several interfaces that fit its name is registered under the longest one, not the first.
+
+### Updated
+
+- The documentation explains when to use `IAutoInitialize`, that only loaded assemblies are searched, and how a startup
+  task uses scoped services.
+
 ## [1.0.128] - 2026-12-14
 
 ### Updated

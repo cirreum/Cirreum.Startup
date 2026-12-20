@@ -5,6 +5,10 @@
 /// </summary>
 /// <remarks>
 /// <para>
+/// For a service the application uses later that needs some initialization first. Implement the service's own interface
+/// and this one, and the service is registered under its own interface as a convenience, and initialized at startup.
+/// </para>
+/// <para>
 /// Classes implementing this interface are automatically discovered and registered
 /// during startup. In ASP.NET server-side applications, they are registered as
 /// singletons. In Blazor WebAssembly standalone applications, they are registered
@@ -12,7 +16,8 @@
 /// </para>
 /// <para>
 /// The system automatically registers implementations using convention-based naming:
-/// for a service named IMyService, the implementation should be named MyService.
+/// for a service named IMyService, the implementation should be named MyService. When several interfaces fit the
+/// class name, the longest name wins.
 /// The system will use any pre-existing registration if found. For non-conventional
 /// naming, services must be registered manually before the auto-registration phase.
 /// </para>
