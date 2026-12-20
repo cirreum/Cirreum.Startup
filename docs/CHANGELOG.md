@@ -12,6 +12,14 @@ guides linked at the bottom of each entry.
 
 ## [Unreleased]
 
+### Changed
+
+- Targets `net11.0`.
+
+### Removed
+
+- The reference to `Microsoft.Extensions.Logging.Abstractions`, which is part of .NET 11.
+
 ## [1.0.129] - 2026-12-19
 
 ### Fixed
