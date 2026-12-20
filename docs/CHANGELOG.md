@@ -12,6 +12,8 @@ guides linked at the bottom of each entry.
 
 ## [Unreleased]
 
+## [1.0.129] - 2026-12-19
+
 ### Fixed
 
 - Several applications in one process can each start. The check that an application starts only once looked at the whole
